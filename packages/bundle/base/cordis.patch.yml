@@ -105,6 +105,12 @@
     - id: agent-auto-continue
       name: '@deepseek-ai/dsh-agent-auto-continue'
 
+    # Auxiliary single-image vision calls for text-only routes. The
+    # analyze_image tool fails soft: every timeout or provider error returns
+    # text to the model and never touches the main request stream.
+    - id: image-auxiliary
+      name: '@deepseek-ai/dsh-image-auxiliary'
+
     # Host-side access-rate control for LLM calls (off by default, a direct
     # passthrough until the entry's `enabled` switch turns it on).
     - id: llm-rate-limit

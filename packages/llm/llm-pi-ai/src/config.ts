@@ -71,6 +71,15 @@ export const DEFAULT_REQUEST_IMAGE_MAX_HEIGHT = 2000
 /** Fallback hard per-image byte cap when the catalog declares none, before sharing the aggregate budget. */
 export const DEFAULT_REQUEST_IMAGE_MAX_BYTES = 1024 * 1024
 
+/**
+ * Behavior of a request that carries image content for a model without image
+ * input, before any provider I/O.
+ */
+export type UnsupportedImageMode = 'error' | 'placeholder'
+
+/** Default {@link UnsupportedImageMode}: the historical refusing behavior. */
+export const DEFAULT_UNSUPPORTED_IMAGE_MODE: UnsupportedImageMode = 'error'
+
 /** Context capacity assumed for a model neither configuration nor the catalog sizes. */
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000
 
@@ -207,6 +216,16 @@ export interface PiAiProviderProfile {
   requestImageMaxBytes?: number
   /** Provider-owned model-request retry policy; omission uses normal mode with five retries. */
   retryPolicy?: RetryPolicyConfig
+  /**
+   * Behavior when a request carries image content for a model on this route
+   * without image input (default `error`). `error` throws `LlmError`
+   * `UNSUPPORTED_CONTENT`, the historical behavior. `placeholder` replaces
+   * every image occurrence with deterministic text that names the
+   * `analyze_image` auxiliary tool, so a text-only route completes the turn
+   * instead of failing it and the model can still reach the image through the
+   * auxiliary vision channel.
+   */
+  unsupportedImageMode?: UnsupportedImageMode
 }
 
 /** Validated profile with its route stamped and every adapter-owned default resolved. */
@@ -234,6 +253,8 @@ export interface ResolvedPiAiProviderProfile
   maxImageBytes?: number
   /** Immutable retry policy captured with this provider route. */
   retryPolicy: ResolvedRetryPolicy
+  /** Image-unsupported behavior after defaulting. */
+  unsupportedImageMode: UnsupportedImageMode
   /**
    * The pi-ai provider containing this route's serviceable models. Absent when
    * a stored route cannot be constructed; its configuration remains editable.
@@ -399,6 +420,7 @@ const profile = z.object({
   requestImageMaxDimension: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
   requestImageMaxBytes: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
   retryPolicy: RetryPolicySchema,
+  unsupportedImageMode: z.union(['error', 'placeholder']),
 })
 
 /** Runtime schema for {@link Config}. */
@@ -542,6 +564,14 @@ export function resolveProfiles(
     if (!Number.isSafeInteger(requestImagePixelBudget) || requestImagePixelBudget <= 0) {
       throw new Error(`llm-pi-ai: provider "${provider}" requestImagePixelBudget must be a positive safe integer`)
     }
+    const unsupportedImageMode = source.unsupportedImageMode ?? DEFAULT_UNSUPPORTED_IMAGE_MODE
+    // The resolver also serves direct callers that bypass the schemastery
+    // schema, so the mode is re-validated here instead of trusting its
+    // declared type.
+    const configuredMode: string = unsupportedImageMode
+    if (configuredMode !== 'error' && configuredMode !== 'placeholder') {
+      throw new Error(`llm-pi-ai: provider "${provider}" unsupportedImageMode must be "error" or "placeholder"`)
+    }
     for (const field of ['requestImageMaxDimension', 'requestImageMaxBytes'] as const) {
       const value = source[field]
       if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
@@ -602,6 +632,7 @@ export function resolveProfiles(
       imageOffloadCountQuantum,
       requestImagePixelBudget,
       requestImageBudgetCount,
+      unsupportedImageMode,
       retryPolicy: resolveRetryPolicy(retryPolicy, `llm-pi-ai: provider "${provider}" retryPolicy`),
       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },

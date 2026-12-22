@@ -47,6 +47,7 @@ import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { resolveImageRequestBudget } from './image-policy.ts'
+import { projectUnsupportedImages } from './unsupported-image.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
 import { toStreamChunks } from './stream.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
@@ -469,11 +470,22 @@ export class PiAiAdapter extends LlmAdapter {
 
     try {
       const containsImage = options.messages.some(message => contentHasImage(message.content))
-      if (containsImage && !model.input.includes('image')) {
+      // A text-only model either refuses an image-carrying request or, under
+      // the profile's `placeholder` mode, has every occurrence rewritten into
+      // text naming the `analyze_image` auxiliary tool. The rewrite happens
+      // before any provider I/O and needs no attachment service, so a
+      // text-only route keeps completing turns that carry images instead of
+      // stalling in a retry loop.
+      const unsupportedImages = containsImage && !model.input.includes('image')
+      if (unsupportedImages && profile.unsupportedImageMode !== 'placeholder') {
         throw new LlmError(`pi-ai model "${model.id}" does not support image input`, 'UNSUPPORTED_CONTENT')
       }
-      const attachments = containsImage ? this.config.resolveAttachments?.() : undefined
-      if (containsImage && attachments === undefined) {
+      const imageFreeRequest = unsupportedImages
+        ? { ...request, messages: [...projectUnsupportedImages(request.messages)] }
+        : request
+      const resolvedImageInput = containsImage && !unsupportedImages
+      const attachments = resolvedImageInput ? this.config.resolveAttachments?.() : undefined
+      if (resolvedImageInput && attachments === undefined) {
         throw new LlmError('pi-ai image input requires the durable attachment service', 'UNSUPPORTED_CONTENT')
       }
       const onReplayDegrade = (reason: string): void => {
@@ -481,8 +493,8 @@ export class PiAiAdapter extends LlmAdapter {
       }
       const prefixDigests: PrefixDigests = new Map()
       const converted = attachments === undefined
-        ? toPiContext(request, undefined, onReplayDegrade, updates.systemPromptUpdate === 'in-history', prefixDigests)
-        : await toPiContext({ ...request, signal: watchdog.signal }, {
+        ? toPiContext(imageFreeRequest, undefined, onReplayDegrade, updates.systemPromptUpdate === 'in-history', prefixDigests)
+        : await toPiContext({ ...imageFreeRequest, signal: watchdog.signal }, {
           attachments,
           resolveImageAccess: ref => this.config.resolveImageAccess?.(attachments, ref),
           maxRequestImageBytes: profile.maxRequestImageBytes,
