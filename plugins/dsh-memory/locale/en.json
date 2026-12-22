@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Cross-session memory",
+    "description": "Global four-tier memory (permanent, long-term, frequent, short-term) shared by every session: memory tools, per-step context injection, promotion and expiry maintenance, a /memory command, and conflict merging.",
+    "detail": "docs/DETAIL.md"
+  }
+}

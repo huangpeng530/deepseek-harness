@@ -1,0 +1,32 @@
+- insert:
+    - id: memory
+      name: '@local/dsh-memory'
+      config:
+        injection:
+          enabled: true
+          maxTokens: 1200
+          permanentMax: 20
+          frequentTopK: 10
+          longtermMax: 15
+          shorttermMax: 10
+        promotion:
+          accessThreshold: 5
+          decayDays: 14
+        capacity:
+          max: 500
+          newbornHours: 24
+        aging:
+          halfLifeDays: 30
+        maintenance:
+          enabled: true
+          minIntervalMs: 60000
+          staleDays: 0
+        capture:
+          enabled: false
+          maxChars: 200
+        merge:
+          enabled: true
+          similarityThreshold: 0.6
+        search:
+          engine: index
+        locale: zh
