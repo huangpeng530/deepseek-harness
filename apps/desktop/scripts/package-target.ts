@@ -303,9 +303,15 @@ function runPnpm(
   if (pnpmEntry === undefined || pnpmEntry === '') {
     throw new Error('desktop package: invoke this script through a pnpm package command')
   }
-  if (run !== undefined) return run.run(args.join(' '), process.execPath, [pnpmEntry, ...args], { cwd, env })
+  // A standalone pnpm install (@pnpm/exe) reports a .exe entry, which node
+  // cannot load as a module (ERR_UNKNOWN_FILE_EXTENSION); spawn such an entry
+  // directly instead of routing it through node.
+  const isJsEntry = /\.(?:cjs|mjs|js)$/.test(pnpmEntry)
+  const command = isJsEntry ? process.execPath : pnpmEntry
+  const commandArgs = isJsEntry ? [pnpmEntry, ...args] : [...args]
+  if (run !== undefined) return run.run(args.join(' '), command, commandArgs, { cwd, env })
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(process.execPath, [pnpmEntry, ...args], {
+    const child = spawn(command, commandArgs, {
       cwd,
       env,
       stdio: 'inherit',
