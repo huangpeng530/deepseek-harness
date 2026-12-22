@@ -66,6 +66,11 @@ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
   readonly activeTasks: boolean
   readonly scheduledTasks: boolean
   readonly error?: string
+} | {
+  readonly type: 'tray-tasks'
+  readonly requestId: number
+  readonly runningCount: number
+  readonly error?: string
 }
 
 /** Correlated answer to one shell control request. */
@@ -139,6 +144,10 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
     case 'quit-inspection':
       return Number.isSafeInteger(candidate.requestId) && typeof candidate.activeTasks === 'boolean'
         && typeof candidate.scheduledTasks === 'boolean' && (candidate.error === undefined || typeof candidate.error === 'string')
+    case 'tray-tasks':
+      return Number.isSafeInteger(candidate.requestId) && typeof candidate.runningCount === 'number'
+        && Number.isSafeInteger(candidate.runningCount) && candidate.runningCount >= 0
+        && (candidate.error === undefined || typeof candidate.error === 'string')
     default:
       return false
   }
@@ -362,6 +371,21 @@ export class DesktopHostProcess {
   }
 
   /**
+   * Read the Host's running task count for the tray tooltip.
+   * @returns The count, or undefined when the Host is unavailable, stopping, or
+   *   fails the read; never rejects, so the tooltip degrades to its static form.
+   */
+  async runningTaskCount(): Promise<number | undefined> {
+    try {
+      const response = await this.control({ type: 'tray-tasks' }, 5_000, 'desktop tray: task count timed out', 'desktop tray')
+      if (response.type !== 'tray-tasks' || response.error !== undefined) return undefined
+      return response.runningCount
+    } catch (_hostUnavailable) {
+      return undefined
+    }
+  }
+
+  /**
    * @param address - Session-scoped file reference.
    * @param signal - preparation cancellation.
    * @returns privately authorized local resource, or null when nonlocal.
@@ -376,6 +400,7 @@ export class DesktopHostProcess {
 
   private async control(
     request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' }
+      | { readonly type: 'tray-tasks' }
       | { readonly type: 'file-drag-resource'; readonly address: string },
     deadlineMs: number, deadlineMessage: string, operation: string, signal?: AbortSignal,
   ): Promise<DesktopHostControlResponse> {

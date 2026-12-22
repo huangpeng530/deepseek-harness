@@ -666,6 +666,7 @@ async function main(): Promise<void> {
       updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
       inspectQuit: () => host.inspectQuit(),
       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
+      runningTaskCount: () => host.runningTaskCount(),
     }
   }, (state) => {
     if (state.phase === 'error') reportFatal(state.failure, 'host')
@@ -856,7 +857,6 @@ async function main(): Promise<void> {
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
     if (!isMandatory()) await windowShown()
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A quit can begin while the show is awaited.
     if (quitting) return state
     return updates.install(version, revision)
   }
@@ -1374,11 +1374,50 @@ async function main(): Promise<void> {
   }
   refreshApplicationMenu()
   const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
+  let trayTaskCount: number | undefined
+  let trayTaskTimer: ReturnType<typeof setInterval> | undefined
+  const TRAY_TASK_POLL_MS = 10_000
+  const stopTrayTaskPolling = (): void => {
+    if (trayTaskTimer === undefined) return
+    clearInterval(trayTaskTimer)
+    trayTaskTimer = undefined
+  }
+  // Poll the Host's running task count for the tray tooltip; a failed read keeps
+  // the previous count, and an unavailable Host degrades to the static tooltip.
+  const refreshTrayTaskCount = (): void => {
+    if (tray === undefined) return
+    void backend.host?.runningTaskCount().then((count: number | undefined) => {
+      if (count === trayTaskCount) return
+      trayTaskCount = count
+      tray?.relabel()
+    }).catch(() => undefined)
+  }
+  // A single click switches the primary window between visible and hidden; a
+  // double-click always restores through `open`.
+  const togglePrimaryWindowViaTray = (): void => {
+    if (quitting) return
+    const window = mainWindow
+    if (window === undefined || window.isDestroyed() || window.isMinimized() || !window.isVisible()) {
+      focusPrimaryWindow()
+      return
+    }
+    hideMainWindow(window)
+  }
   const createDesktopTray = (): void => {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
-      tray = new DesktopTray({ iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath, locale: currentDesktopLocale,
-        open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
+      tray = new DesktopTray({
+        iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath,
+        locale: currentDesktopLocale,
+        open: () => { focusPrimaryWindow() },
+        toggle: () => { togglePrimaryWindowViaTray() },
+        openLogs: () => { void shell.openPath(app.getPath('userData')).catch(() => undefined) },
+        runningTasks: () => trayTaskCount,
+        quit: () => { app.quit() },
+      })
+      stopTrayTaskPolling()
+      trayTaskTimer = setInterval(refreshTrayTaskCount, TRAY_TASK_POLL_MS)
+      refreshTrayTaskCount()
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
   if (process.platform === 'win32' || (process.platform === 'linux' && desktopSettings.linuxTrayEnabled && await hasLinuxTrayHost())) createDesktopTray()
@@ -1737,6 +1776,7 @@ async function main(): Promise<void> {
     updateJournal?.action('quit-requested')
     quitConfirmation.dispose()
     backgroundNotice?.dispose()
+    stopTrayTaskPolling()
     tray?.dispose()
     stopAccount?.()
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
@@ -1760,6 +1800,7 @@ async function main(): Promise<void> {
       quitConfirmation.dispose()
       backgroundNotice?.dispose()
       updateJournal?.action('quit-requested')
+      stopTrayTaskPolling()
       tray?.dispose()
       updateDialog.dispose()
       mandatoryUI?.dispose()

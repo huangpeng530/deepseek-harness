@@ -1,0 +1,7 @@
+# Host-side access-rate control for LLM calls. Mounted by the base bundle
+# after `agent-auto-continue`; both limits are live config and the limiter is
+# off (a direct passthrough) until the `llm-rate-limit` entry's `enabled`
+# switch turns it on.
+- insert:
+    - id: llm-rate-limit
+      name: '@deepseek-ai/dsh-llm-rate-limit'

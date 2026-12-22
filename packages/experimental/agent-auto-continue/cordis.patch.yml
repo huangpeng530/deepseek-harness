@@ -1,0 +1,6 @@
+# Turn-level automatic continuation for recoverable agent failures. Mounted by
+# the base bundle after `llm-retry`; every behavior is off-switchable through
+# the `agent-auto-continue:` entry config.
+- insert:
+    - id: agent-auto-continue
+      name: '@deepseek-ai/dsh-agent-auto-continue'

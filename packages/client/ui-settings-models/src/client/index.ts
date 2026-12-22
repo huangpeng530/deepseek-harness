@@ -25,6 +25,8 @@ import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from './WelcomeNotice.tsx'
 import type { WelcomeNoticeInjected } from './WelcomeNotice.tsx'
 import { WelcomeNoticeStore } from './welcome-store.ts'
+import { LLM_RATE_LIMIT_NS, RateLimitCardController } from './rate-limit-card-controller.ts'
+import { RateLimitCard } from './RateLimitCard.tsx'
 import { ModelsSettingsStore } from './store.ts'
 import { createModelsOperations } from './operations.ts'
 import { createSettingsSchemaOperations } from './schema-operations.ts'
@@ -164,4 +166,24 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     order: 0,
     inject: deepSeekOnboardingInjected,
   }, DeepSeekOnboardingDialog))
+  registerRateLimitGroup(ctx, t)
+}
+
+/**
+ * Mount the `llm-rate-limit` plugin's access-rate-limits group into the
+ * Models section's footer area while the Host serves its namespace. The
+ * group stages its edits over the shared configuration form, so persistence
+ * rides the settings service exactly like every other Host plugin entry.
+ * @param ctx - client root context, whose `configForms` binds the namespace.
+ * @param t - the page's bound translate, shared with the group's copy.
+ */
+function registerRateLimitGroup(ctx: ClientContext, t: ModelsSectionInjected['t']): void {
+  const card = new RateLimitCardController(ctx.configForms.get(LLM_RATE_LIMIT_NS))
+  ctx.effect(() => () => { card.dispose() }, 'ui-settings-models: rate-limit form subscription')
+  ctx.effect(() => ctx.configForms.whileServed([LLM_RATE_LIMIT_NS], () => ctx.slots.inject('settings.models.footer', () => ctx.slots.register({
+    name: 'settings.models.footer',
+    id: 'llm-rate-limit',
+    order: 0,
+    inject: () => ({ face: card.inject(), t }),
+  }, RateLimitCard))), 'ui-settings-models: rate-limit group')
 }

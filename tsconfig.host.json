@@ -315,6 +315,8 @@
     { "path": "./packages/context/agent-instructions" },
     { "path": "./packages/core/agent-loop" },
     { "path": "./packages/llm/llm-retry" },
+    { "path": "./packages/experimental/agent-auto-continue" },
+    { "path": "./packages/experimental/llm-rate-limit" },
     { "path": "./packages/subprocess/subprocess" },
     { "path": "./packages/subprocess/subprocess-local" },
     { "path": "./packages/ssh/ssh" },
