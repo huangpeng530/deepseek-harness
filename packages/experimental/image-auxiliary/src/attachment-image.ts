@@ -9,6 +9,7 @@
 
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { basename } from 'node:path'
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
@@ -102,5 +103,46 @@ export async function resolveStoredImage(
   // The store is the integrity authority: it re-derives the header itself and
   // refuses the rebuilt reference when the two disagree.
   const stored = await attachments.readImage(ref, signal)
+  return { ref: stored.ref, data: stored.data }
+}
+
+/**
+ * Read one local image file and admit it into the attachment store, so an
+ * image the agent wrote itself (a rendered chart, a screenshot it saved) can
+ * ride the same verified-reference path as a conversation attachment. The
+ * store's own admission policy — media type, byte limits, content addressing
+ * — stays the single gate; this function only locates and reads the bytes.
+ * @param attachments - the mounted attachment provider.
+ * @param imagePath - untrusted tool argument: a local image file path.
+ * @param signal - cancellation for the read and admission work.
+ * @returns store-admitted verified bytes and reference.
+ * @throws Error when the file is missing, unreadable, or not a supported image.
+ */
+export async function resolveLocalImage(
+  attachments: AttachmentStore,
+  imagePath: string,
+  signal: AbortSignal,
+): Promise<ResolvedAttachmentImage> {
+  signal.throwIfAborted()
+  let data: Uint8Array
+  try {
+    data = await readFile(imagePath, { signal })
+  } catch (error: unknown) {
+    signal.throwIfAborted()
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      throw new Error(`no image file exists at "${imagePath}"`)
+    }
+    throw error
+  }
+  const header = probeImageHeader(data)
+  const [admitted] = await attachments.saveImages([{
+    data,
+    mediaType: header.mediaType,
+    name: basename(imagePath),
+  }])
+  if (admitted === undefined) {
+    throw new Error(`the attachment store returned no reference for the admitted image at "${imagePath}"`)
+  }
+  const stored = await attachments.readImage(admitted, signal)
   return { ref: stored.ref, data: stored.data }
 }

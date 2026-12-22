@@ -27,7 +27,7 @@ import {
   DEFAULT_ANALYSIS_QUESTION,
   describeImage,
 } from './auxiliary-vision.ts'
-import { resolveStoredImage } from './attachment-image.ts'
+import { resolveLocalImage, resolveStoredImage } from './attachment-image.ts'
 
 export { AUXILIARY_MAX_OUTPUT_TOKENS, AUXILIARY_VISION_SYSTEM_PROMPT, DEFAULT_ANALYSIS_QUESTION }
 export type { AuxiliaryImageRoute }
@@ -115,7 +115,8 @@ function resolveConfig(config: Config): ResolvedConfig {
 
 /** Model-facing analysis arguments; the tool schema guarantees their types. */
 interface AnalyzeImageArgs {
-  attachmentId: string
+  attachmentId?: string
+  path?: string
   question?: string
 }
 
@@ -141,11 +142,11 @@ function failureText(
   resolved: ResolvedConfig,
   callerSignal: AbortSignal,
   deadlineSignal: AbortSignal,
-  attachmentId: string,
+  label: string,
   error: unknown,
 ): string {
   if (timeoutOf(deadlineSignal, IMAGE_AUXILIARY_TIMEOUT_CODE) !== undefined) {
-    return `analyze_image failed: the auxiliary vision call for ${attachmentId} timed out after ${resolved.timeoutMs} ms.`
+    return `analyze_image failed: the auxiliary vision call for ${label} timed out after ${resolved.timeoutMs} ms.`
       + ' The main conversation is unaffected. Ask the user to check the auxiliary vision route,'
       + ' raise the image-auxiliary timeoutMs, or describe the image in text.'
   }
@@ -164,22 +165,30 @@ async function executeAnalyzeImage(
   args: unknown,
   exec: ToolRunContext,
 ): Promise<string> {
-  // The tool schema has validated the argument types; the empty-id case
-  // reaches the id-format check, which returns its own model-correctable text.
-  const { attachmentId, question } = args as AnalyzeImageArgs
+  // The tool schema has validated the argument types; exactly-one-of reaches
+  // its own model-correctable text below, and the empty-id case reaches the
+  // id-format check, which returns its own model-correctable text.
+  const { attachmentId, path: imagePath, question } = args as AnalyzeImageArgs
+  if ((attachmentId === undefined) === (imagePath === undefined)) {
+    return 'analyze_image failed: provide exactly one of attachmentId (the sha256:<...> value from'
+      + ' an image placeholder) or path (a local image file to analyze).'
+  }
+  const label = attachmentId ?? `the file "${imagePath}"`
   using analysisDeadline = deadline(exec.signal, resolved.timeoutMs, IMAGE_AUXILIARY_TIMEOUT_CODE)
   try {
     const attachments: AttachmentStore | undefined = ctx.get('attachments')
     if (attachments === undefined) {
-      return 'analyze_image failed: no attachment service is mounted, so stored images cannot be read.'
+      return 'analyze_image failed: no attachment service is mounted, so images cannot be read.'
         + ' The main conversation is unaffected.'
     }
     const route = resolveRoute(ctx, resolved)
     if (typeof route === 'string') return `analyze_image failed: ${route}`
-    const image = await resolveStoredImage(attachments, attachmentId, analysisDeadline.signal)
+    const image = imagePath === undefined
+      ? await resolveStoredImage(attachments, attachmentId ?? '', analysisDeadline.signal)
+      : await resolveLocalImage(attachments, imagePath, analysisDeadline.signal)
     return await describeImage(ctx, route, image.ref, question ?? DEFAULT_ANALYSIS_QUESTION, analysisDeadline.signal)
   } catch (error: unknown) {
-    return failureText(resolved, exec.signal, analysisDeadline.signal, attachmentId, error)
+    return failureText(resolved, exec.signal, analysisDeadline.signal, label, error)
   }
 }
 
@@ -195,16 +204,22 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.tools.register(defineTool({
     name: ANALYZE_IMAGE_TOOL_NAME,
     host: 'independent',
-    description: 'Analyze one previously attached image through an auxiliary vision model and return a text'
-      + ' description. Use it when an image placeholder says the current model channel does not accept visual'
-      + ' input: pass the placeholder\'s attachment=<...> value as attachmentId, optionally with a focused'
-      + ' question. The call is bounded and fails soft — on failure, tell the user to switch to a'
-      + ' vision-capable channel or describe the image in text.',
+    description: 'Analyze one image through an auxiliary vision model and return a text description.'
+      + ' Two sources: an image placeholder that says the current model channel does not accept visual'
+      + ' input (pass its attachment=<...> value as attachmentId), or a local image file the agent itself'
+      + ' wrote or located (pass its absolute path as path). Optionally add a focused question. The call is'
+      + ' bounded and fails soft — on failure, tell the user to switch to a vision-capable channel or'
+      + ' describe the image in text.',
     parameters: {
       attachmentId: {
         type: 'string',
-        required: true,
-        description: 'Durable attachment id from an image placeholder, of the form "sha256:<64 hex characters>".',
+        description: 'Durable attachment id from an image placeholder, of the form "sha256:<64 hex characters>".'
+          + ' Provide exactly one of attachmentId or path.',
+      },
+      path: {
+        type: 'string',
+        description: 'Absolute path of a local image file (PNG, JPEG, GIF, or WebP) to analyze.'
+          + ' Provide exactly one of attachmentId or path.',
       },
       question: {
         type: 'string',

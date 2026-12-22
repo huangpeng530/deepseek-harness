@@ -129,6 +129,25 @@ class FakeAttachmentStore extends AttachmentStore {
     return Promise.reject(new Error('not used'))
   }
 
+  /** Admit raw bytes like the real store: content-addressed publish + probed metadata. */
+  override async saveImages(inputs: readonly SaveImageAttachment[]): Promise<readonly ImageAttachmentRef[]> {
+    const refs: ImageAttachmentRef[] = []
+    for (const input of inputs) {
+      const hex = createHash('sha256').update(input.data).digest('hex')
+      this.files.set(hex, input.data)
+      await writeFile(join(this.root, hex), input.data)
+      const header = probeImageHeader(input.data)
+      refs.push({
+        attachmentId: brandString<AttachmentId>(`sha256:${hex}`),
+        mediaType: header.mediaType,
+        bytes: input.data.byteLength,
+        width: header.width,
+        height: header.height,
+      })
+    }
+    return refs
+  }
+
   override imageHostPath(ref: ImageAttachmentRef): string | undefined {
     if (!this.hostPaths) return undefined
     return join(this.root, String(ref.attachmentId).slice('sha256:'.length))
@@ -413,7 +432,52 @@ describe('image-auxiliary plugin', () => {
     expect(harnessResult.tool.output.render(args, 'described')).toEqual([{ type: 'text', text: 'described' }])
     expect(harnessResult.tool.isConcurrencySafe?.(args)).toBe(true)
     // Invalid arguments are exclusive: the classifier refuses rather than opts in.
-    expect(harnessResult.tool.isConcurrencySafe?.({})).toBe(false)
+    expect(harnessResult.tool.isConcurrencySafe?.({ question: 7 })).toBe(false)
+  })
+
+  it('admits a local image file by path and returns the auxiliary description', async () => {
+    const harnessResult = active = await harness({ entries: [textResponse('Blue rectangle.')] })
+    const dir = await mkdtemp(join(tmpdir(), 'image-auxiliary-path-'))
+    try {
+      const imagePath = join(dir, 'rendered.png')
+      await writeFile(imagePath, pngBytes(8, 5))
+      const result = await harnessResult.tool.execute(
+        { path: imagePath, question: 'What is in this image?' },
+        execOf(new AbortController().signal),
+      )
+      expect(result).toBe('Blue rectangle.')
+      const content = harnessResult.adapter.requests[0]?.messages[0]?.content
+      expect(content?.[0]).toEqual({ type: 'text', text: 'What is in this image?' })
+      expect(content?.[1]?.type).toBe('image')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a missing local image file as failure text', async () => {
+    const harnessResult = active = await harness({})
+    const result = await harnessResult.tool.execute(
+      { path: join(tmpdir(), 'image-auxiliary-absent', 'missing.png') },
+      execOf(new AbortController().signal),
+    )
+    expect(result).toContain('no image file exists at')
+    expect(harnessResult.adapter.requests).toHaveLength(0)
+  })
+
+  it('rejects neither-provided and both-provided argument shapes with the same text', async () => {
+    const harnessResult = active = await harness({})
+    const both = await harnessResult.tool.execute(
+      { attachmentId: `sha256:${'2'.repeat(64)}`, path: join(tmpdir(), 'x.png') },
+      execOf(new AbortController().signal),
+    )
+    const neither = await harnessResult.tool.execute(
+      { question: 'what' },
+      execOf(new AbortController().signal),
+    )
+    for (const result of [both, neither]) {
+      expect(result).toContain('provide exactly one of attachmentId')
+    }
+    expect(harnessResult.adapter.requests).toHaveLength(0)
   })
 
   it('reports an ill-formed attachment id as failure text', async () => {
@@ -441,7 +505,7 @@ describe('image-auxiliary plugin', () => {
     await expect(harnessResult.tool.execute('analyze_image', execOf(new AbortController().signal)))
       .rejects.toThrow(/invalid arguments/)
     await expect(harnessResult.tool.execute({}, execOf(new AbortController().signal)))
-      .rejects.toThrow(/missing required property "attachmentId"/)
+      .resolves.toContain('provide exactly one of attachmentId')
     await expect(harnessResult.tool.execute(
       { attachmentId: `sha256:${'d'.repeat(64)}`, question: 7 },
       execOf(new AbortController().signal),
