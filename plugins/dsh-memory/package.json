@@ -22,7 +22,7 @@
     "icon.svg"
   ],
   "dependencies": {
-    "zod": "^3.25.76"
+    "zod": "^3.25.0 || ^4.0.0"
   },
   "dsh": {
     "bundle": {
