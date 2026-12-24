@@ -80,7 +80,7 @@ plugins/dsh-memory/
 ├── index.js            # Agent 端入口（bundle 注册、注入、维护）
 ├── client.js           # Web 端（侧边栏记忆管理面板）
 ├── cordis.patch.yml    # 默认配置补丁
-├── package.json        # 插件清单（engines.dsh ^0.3.0-rc.4）
+├── package.json        # 插件清单（engines.dsh ^0.4.0-alpha.1）
 ├── lib/
 │   ├── store.js        # 存储层：四层记录、容量淘汰、老化、合并
 │   ├── search.js       # CJK 友好倒排索引检索
