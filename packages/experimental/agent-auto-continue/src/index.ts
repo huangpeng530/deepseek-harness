@@ -27,9 +27,9 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { Agent, RequestErrorAction } from '@deepseek-ai/dsh-agent'
+import type { Agent, RequestFinishAction } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { LlmFailure } from '@deepseek-ai/dsh-llm'
+import type { FinishReason, LlmFailure } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -196,12 +196,14 @@ export async function apply(ctx: Context, config: Config = {}, internals: AutoCo
   }
 
   async function recover(
-    { agent, failure, signal }: { agent: Agent; failure: LlmFailure; signal: AbortSignal },
-    next: () => Promise<RequestErrorAction>,
-  ): Promise<RequestErrorAction> {
+    { agent, reason, signal }: { agent: Agent; reason: FinishReason; signal: AbortSignal },
+    next: () => Promise<RequestFinishAction>,
+  ): Promise<RequestFinishAction> {
     if (!resolved.enabled) return next()
     if (signal.aborted || ctx.fiber.uid === null || lifetime.signal.aborted) return
-    if (!isTransient(failure)) return next()
+    // `agent/request-finish` fires for every finished attempt: only a
+    // genuine error finish carries a recoverable failure.
+    if (reason.kind !== 'error' || !isTransient(reason.failure)) return next()
     const episode = episodeOf(agent.id)
     if (episode.transientRetries >= resolved.maxTransientRetries) return next()
     episode.transientRetries += 1
@@ -271,7 +273,7 @@ export async function apply(ctx: Context, config: Config = {}, internals: AutoCo
     pendingResumes.set(sessionId, timer)
   }
 
-  const disposeRequestError = ctx.on('agent/request-error', (payload, next) => {
+  const disposeRequestError = ctx.on('agent/request-finish', (payload, next) => {
     return track(recover(payload, next))
   })
 

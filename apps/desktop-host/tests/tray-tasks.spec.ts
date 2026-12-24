@@ -35,6 +35,7 @@ class RosterOnlyJobRegistry extends JobRegistry {
   wait(): never { throw new Error('unsupported') }
   remove(): never { throw new Error('unsupported') }
   attachController(): () => void { return () => {} }
+  detach(): never { throw new Error('unsupported') }
 }
 
 function agent(id: string, status: 'idle' | 'running' = 'idle'): AgentState {
