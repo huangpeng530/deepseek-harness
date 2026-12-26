@@ -67,7 +67,12 @@ export function createElectronBuilderConfig(
   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
   const packagesMacOS = resolvedPlatform === 'darwin'
   const packagesWindows = resolvedPlatform === 'win32'
-  const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+  // Unsigned builds ship no real update feed or policy service; only deployed signed builds resolve them.
+  const policy = unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+  // Unsigned builds have no real auto-update feed; they ship a read-only upstream version reference instead.
+  const updateInfo = unsigned
+    ? { repo: env.DSH_DESKTOP_UPDATE_INFO_REPO ?? 'deepseek-ai/deepseek-harness', branch: env.DSH_DESKTOP_UPDATE_INFO_BRANCH ?? 'master' }
+    : undefined
   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
@@ -120,6 +125,7 @@ export function createElectronBuilderConfig(
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
+      ...(updateInfo === undefined ? {} : { dshUpdateInfo: updateInfo }),
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
     },

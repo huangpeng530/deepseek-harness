@@ -61,6 +61,7 @@ import { desktopErrorState } from './startup-error.ts'
 import { resetCredentialsDocument } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 import { readDesktopLoginShellEnvironment, resolveDesktopLoginShellConfig } from './login-shell-environment.ts'
 import { DesktopMandatoryUpdatePolicy, resolveDesktopPolicyConfig, type DesktopPolicyState } from './mandatory-update-policy.ts'
+import { fetchDesktopUpdateInfo, resolveDesktopUpdateInfoConfig, type DesktopUpdateInfoConfig } from './desktop-update-info.ts'
 import { desktopClientMetadata, desktopClientVersion } from './client-metadata.ts'
 import { DesktopMandatoryUpdateWindow } from './mandatory-update-window.ts'
 import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
@@ -1131,6 +1132,40 @@ async function main(): Promise<void> {
 
   let promptOperation: Promise<void> | undefined
   let policyAuthenticationQueued = false
+
+  /** Deployment-selected read-only upstream reference; undefined in production builds. */
+  const manifestRecord: Record<string, unknown> = typeof manifest === 'object' && manifest !== null
+    ? manifest as Record<string, unknown> : {}
+  const updateInfoConfig: DesktopUpdateInfoConfig | undefined = (() => {
+    try { return resolveDesktopUpdateInfoConfig(manifestRecord.dshUpdateInfo) }
+    catch (error) { console.error('desktop update info: configuration rejected', error); return undefined }
+  })()
+  const currentBuildCommit = typeof manifestRecord.dshBuildCommit === 'string' ? manifestRecord.dshBuildCommit : undefined
+
+  /** Look up the upstream version read-only and present it; acknowledging performs no operation. */
+  const showUpdateInfo = async (): Promise<void> => {
+    if (updateInfoConfig === undefined) return
+    const controller = new AbortController()
+    ordinaryDialogs.add(controller)
+    const parent = currentDialogWindow()
+    const progress = parent === undefined ? Promise.resolve() : updateDialog.show(parent, {
+      type: 'info', title: locale.messages.updateCheckTitle, message: locale.messages.updateChecking,
+      buttons: [locale.messages.updateClose], cancelId: 0, signal: controller.signal })
+    const info = await fetchDesktopUpdateInfo(updateInfoConfig, currentBuildCommit, readBundledDshVersion())
+    controller.abort()
+    ordinaryDialogs.delete(controller)
+    await progress
+    const messages = locale.messages
+    const detail = info.ok
+      ? [formatDesktopMessage(messages.updateInfoUpstream,
+        { repo: updateInfoConfig.repo, branch: updateInfoConfig.branch, version: info.upstreamVersion ?? '' }),
+      ...(info.behind === 0 ? [messages.updateCurrent]
+        : info.behind === undefined ? [] : [formatDesktopMessage(messages.updateInfoBehind, { count: String(info.behind) })])].join('\n')
+      : messages.updateInfoUnavailable
+    await ordinaryMessageBox({ type: 'info', title: messages.updateCheckTitle,
+      message: formatDesktopMessage(messages.updateCurrentDetail, { version: info.currentVersion }),
+      detail, buttons: [messages.updateAcknowledge], cancelId: 0 })
+  }
   /** Present check results only while their captured channel revision remains current. */
   const openUpdatePrompt = (manual = false): Promise<void> => {
     if (channelState?.error !== undefined) {
@@ -1153,6 +1188,10 @@ async function main(): Promise<void> {
         try { await dialog.showMessageBox(options) }
         catch (nativeError) { console.error(nativeError) }
       })
+    }
+    if (manual && !isMandatory() && updateInfoConfig !== undefined) {
+      void showUpdateInfo().catch((error: unknown) => { console.error(error) })
+      return Promise.resolve()
     }
     let failedOperation: 'check' | 'download' | 'install' = 'check'
     promptOperation ??= Promise.resolve().then(async () => {
