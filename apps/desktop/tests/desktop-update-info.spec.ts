@@ -36,11 +36,11 @@ describe('fetchDesktopUpdateInfo', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(head())
       .mockResolvedValueOnce(manifest())
-      .mockResolvedValueOnce(Response.json({ status: 'diverged', behind_by: 6, ahead_by: 281 }))
+      .mockResolvedValueOnce(Response.json({ status: 'diverged', behind_by: 8, ahead_by: 281 }))
     vi.stubGlobal('fetch', fetchMock)
     const info = await fetchDesktopUpdateInfo(config(), 'b'.repeat(40), '0.4.0-alpha.1')
     expect(info).toEqual({ ok: true, currentVersion: '0.4.0-alpha.1', currentCommit: 'b'.repeat(40),
-      upstreamVersion: '9.9.9', upstreamCommit: headSha, behind: 6 })
+      upstreamVersion: '9.9.9', upstreamCommit: headSha, behind: 281 })
     expect(String(fetchMock.mock.calls[2]![0])).toBe(
       `https://api.github.com/repos/deepseek-ai/deepseek-harness/compare/${'b'.repeat(40)}...master`)
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({ headers: { 'user-agent': 'dsh-desktop-update-check', accept: 'application/vnd.github+json' } })

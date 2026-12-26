@@ -107,7 +107,9 @@ export async function fetchDesktopUpdateInfo(
       const compare = await fetch(compareUrl, { headers, signal: controller.signal, cache: 'no-store' })
       if (compare.ok) {
         const verdict = record(await compare.json())
-        if (typeof verdict?.behind_by === 'number') behind = verdict.behind_by
+        // base(local build)...head(upstream branch): ahead_by counts commits the upstream
+        // branch has that the local build lacks — the "commits behind" figure.
+        if (typeof verdict?.ahead_by === 'number') behind = verdict.ahead_by
       }
     }
     return { ok: true, currentVersion, ...(currentCommit === undefined ? {} : { currentCommit }),
