@@ -114,6 +114,29 @@ describe('unsupported image placeholder projection', () => {
     expect(() => resolveProfiles({ openai: { unsupportedImageMode: 'describe' as never } }))
       .toThrow(/unsupportedImageMode must be "error" or "placeholder"/)
   })
+
+  it('advertises the placeholder fallback on resolved and listed model info only under placeholder mode', async () => {
+    const placeholder = adapterOf({
+      'text-only': {
+        api: 'openai-completions',
+        baseURL: 'https://api.example.com/v1',
+        unsupportedImageMode: 'placeholder',
+        models: [{ id: 'text-model', input: ['text'] }],
+      },
+    })
+    expect(await placeholder.resolveModel('text-only', 'text-model'))
+      .toMatchObject({ inputModalities: ['text'], imageFallback: 'placeholder' })
+    expect(await placeholder.listModels('text-only'))
+      .toEqual([{ provider: 'text-only', id: 'text-model', name: 'text-model', inputModalities: ['text'], imageFallback: 'placeholder' }])
+    const refusing = adapterOf({
+      'text-only': {
+        api: 'openai-completions',
+        baseURL: 'https://api.example.com/v1',
+        models: [{ id: 'text-model', input: ['text'] }],
+      },
+    })
+    expect(await refusing.resolveModel('text-only', 'text-model')).not.toHaveProperty('imageFallback')
+  })
 })
 
 describe('unsupported image modes in the stream path', () => {

@@ -138,6 +138,7 @@ async function uploadHarness(
     readonly id: string
     readonly name: string
     readonly inputModalities?: readonly string[]
+    readonly imageFallback?: 'placeholder'
   }> => Promise.resolve({ provider: 'fixture', id: 'fixture-model', name: 'Fixture' }))
   ctx.provide('llm', {
     listModels: async () => [{ id: 'fixture-model', name: 'Model' }],
@@ -289,6 +290,18 @@ describe('Session file uploads', () => {
     await expect(controller.prompt(promptRequest([{ type: 'file', receiptId: receipt.receiptId }]), USER_SOURCE))
       .rejects.toMatchObject({ code: 'session/attachment-invalid', details: { reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' } })
     expect(followup).not.toHaveBeenCalled()
+  })
+
+  it('admits an uploaded image for a text-only route whose adapter substitutes placeholder text', async () => {
+    const { controller, uploads, followup, saveImages, resolveModelInfo } = await uploadHarness()
+    saveImages.mockResolvedValueOnce([STAGED_IMAGE])
+    const receipt = await uploads.uploadImageStream({ sessionId: SESSION, data: chunks([1]), mediaType: 'image/png' })
+    resolveModelInfo.mockResolvedValue({
+      provider: 'fixture', id: 'fixture-model', name: 'Fixture', inputModalities: ['text'], imageFallback: 'placeholder',
+    })
+    await expect(controller.prompt(promptRequest([{ type: 'file', receiptId: receipt.receiptId }]), USER_SOURCE))
+      .resolves.toEqual({ accepted: true })
+    expect(followup).toHaveBeenCalledOnce()
   })
 
   it('refuses image receipts whose uploads together exceed the message image-byte limit', async () => {

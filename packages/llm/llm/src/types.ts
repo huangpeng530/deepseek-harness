@@ -384,6 +384,13 @@ export interface LlmModelInfo {
   /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
   inputModalities?: readonly ModelModality[]
   /**
+   * The route substitutes model-visible placeholder text for image blocks
+   * instead of refusing them, so image-prompt admission may forward what
+   * `inputModalities` would otherwise exclude. Absent means images are
+   * refused natively.
+   */
+  imageFallback?: 'placeholder'
+  /**
    * Selector label advertised by catalog discovery; exact-route resolution
    * omits it, and no model request or Session event carries it.
    */

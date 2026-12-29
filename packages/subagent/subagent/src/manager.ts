@@ -1548,7 +1548,10 @@ export class SubagentManager {
     /* v8 ignore next -- without an LLM registry, delivery defers to projection. */
     if (llm === undefined) return
     const info = await llm.resolveModelInfo(provider, model, signal)
-    if (info.inputModalities !== undefined && !info.inputModalities.includes('image')) {
+    // A route whose adapter substitutes placeholder text for images admits
+    // the prompt: request assembly, not admission, decides.
+    if (info.inputModalities !== undefined && !info.inputModalities.includes('image')
+      && info.imageFallback !== 'placeholder') {
       throw new SubagentError(
         `Model "${model}" does not support image input.`,
         'MODEL_DOES_NOT_SUPPORT_IMAGES',

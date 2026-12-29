@@ -383,7 +383,10 @@ export class SessionCommandController {
           const current = agent.model.current()
           if (current !== undefined) {
             const model = await this.ctx.llm.resolveModelInfo(current.provider, current.model)
-            if (model.inputModalities !== undefined && !model.inputModalities.includes('image')) {
+            // A route whose adapter substitutes placeholder text for images
+            // admits the prompt: request assembly, not admission, decides.
+            if (model.inputModalities !== undefined && !model.inputModalities.includes('image')
+              && model.imageFallback !== 'placeholder') {
               throw new RemoteError(
                 'session/attachment-invalid',
                 `Model "${current.model}" does not support image input.`,

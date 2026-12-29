@@ -367,6 +367,7 @@ export class PiAiAdapter extends LlmAdapter {
         id: model.id,
         name: model.name,
         inputModalities: [...model.input],
+        ...profile.unsupportedImageMode === 'placeholder' ? { imageFallback: 'placeholder' as const } : {},
       }))
     })
   }
@@ -398,6 +399,9 @@ export class PiAiAdapter extends LlmAdapter {
       id: model,
       name: resolvedModel.name,
       inputModalities: [...resolvedModel.input],
+      // The placeholder mode substitutes text for image blocks at request
+      // assembly, so admission may forward image prompts this catalog omits.
+      ...profile.unsupportedImageMode === 'placeholder' ? { imageFallback: 'placeholder' as const } : {},
       context: { contextWindow: resolvedModel.contextWindow },
       ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
       ...reasoningInfo(resolvedModel, defaultLevel),
