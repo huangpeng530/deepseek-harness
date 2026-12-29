@@ -797,6 +797,41 @@ describe('LlmRuntime', () => {
     expect((await ctx.llm.prepareCall({ provider: 'route', model: 'model' })).toolUpdate).toBe('in-history')
   })
 
+  it('preserves the placeholder image fallback through exact model resolution and rejects unknown modes', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new class extends ScriptedAdapter {
+      override resolveModel(): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({
+          provider: 'route', id: 'model', name: 'Model',
+          inputModalities: ['text'], imageFallback: 'placeholder',
+        })
+      }
+    }(SCRIPT)
+    ctx.llm.registerAdapter(['route'], adapter)
+
+    // Downstream image admission gates on this exact field; a rebuild that
+    // drops it silently turns a placeholder route back into a refusing one.
+    await expect(ctx.llm.resolveModelInfo('route', 'model')).resolves.toEqual({
+      provider: 'route', id: 'model', name: 'Model',
+      inputModalities: ['text'], imageFallback: 'placeholder',
+    })
+
+    const bad = new class extends ScriptedAdapter {
+      override resolveModel(): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({
+          provider: 'route', id: 'model', name: 'Model',
+          imageFallback: 'describe' as never,
+        })
+      }
+    }(SCRIPT)
+    const other = new Context()
+    await other.plugin(LlmRuntime)
+    other.llm.registerAdapter(['route'], bad)
+    await expect(other.llm.resolveModelInfo('route', 'model'))
+      .rejects.toMatchObject({ code: 'INVALID_MODEL_INFO' })
+  })
+
   it('resolves detached model context independently of advisory catalog membership', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
