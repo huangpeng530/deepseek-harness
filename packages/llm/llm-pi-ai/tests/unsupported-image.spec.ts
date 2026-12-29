@@ -106,21 +106,20 @@ describe('unsupported image placeholder projection', () => {
     expect(text).not.toContain(ANALYZE_IMAGE_TOOL_NAME)
   })
 
-  it('keeps the historical refusing behavior the default', () => {
-    expect(DEFAULT_UNSUPPORTED_IMAGE_MODE).toBe('error')
-    expect(resolveProfiles({ openai: {} }).get('openai')?.unsupportedImageMode).toBe('error')
-    expect(resolveProfiles({ openai: { unsupportedImageMode: 'placeholder' } }).get('openai')?.unsupportedImageMode)
-      .toBe('placeholder')
+  it('projects images by default; only an explicit error mode refuses', () => {
+    expect(DEFAULT_UNSUPPORTED_IMAGE_MODE).toBe('placeholder')
+    expect(resolveProfiles({ openai: {} }).get('openai')?.unsupportedImageMode).toBe('placeholder')
+    expect(resolveProfiles({ openai: { unsupportedImageMode: 'error' } }).get('openai')?.unsupportedImageMode)
+      .toBe('error')
     expect(() => resolveProfiles({ openai: { unsupportedImageMode: 'describe' as never } }))
       .toThrow(/unsupportedImageMode must be "error" or "placeholder"/)
   })
 
-  it('advertises the placeholder fallback on resolved and listed model info only under placeholder mode', async () => {
+  it('advertises the placeholder fallback by default and drops it only for an explicit error mode', async () => {
     const placeholder = adapterOf({
       'text-only': {
         api: 'openai-completions',
         baseURL: 'https://api.example.com/v1',
-        unsupportedImageMode: 'placeholder',
         models: [{ id: 'text-model', input: ['text'] }],
       },
     })
@@ -132,6 +131,7 @@ describe('unsupported image placeholder projection', () => {
       'text-only': {
         api: 'openai-completions',
         baseURL: 'https://api.example.com/v1',
+        unsupportedImageMode: 'error',
         models: [{ id: 'text-model', input: ['text'] }],
       },
     })
@@ -140,12 +140,13 @@ describe('unsupported image placeholder projection', () => {
 })
 
 describe('unsupported image modes in the stream path', () => {
-  it('rejects an image-carrying request for a text-only model under the default error mode', async () => {
+  it('rejects an image-carrying request for a text-only model only under an explicit error mode', async () => {
     const server = await mockServer([{ events: textEvents }])
     const adapter = adapterOf({
       'text-only': {
         api: 'openai-completions',
         baseURL: server.url,
+        unsupportedImageMode: 'error',
         models: [{ id: 'text-model', input: ['text'] }],
       },
     })
@@ -158,6 +159,30 @@ describe('unsupported image modes in the stream path', () => {
       message: 'pi-ai model "text-model" does not support image input',
     })
     expect(server.requests).toHaveLength(0)
+  })
+
+  it('projects placeholder text for an unconfigured text-only route, the default mode', async () => {
+    const server = await mockServer([{ events: textEvents }])
+    const adapter = adapterOf({
+      'text-only': {
+        api: 'openai-completions',
+        baseURL: server.url,
+        models: [{ id: 'text-model', input: ['text'] }],
+      },
+    })
+    const chunks = await drain(adapter, {
+      provider: 'text-only',
+      model: 'text-model',
+      messages: [imageMessage(FIRST_REF, 'look at this')],
+    })
+    expect(chunks.some(chunk => chunk.type === 'text-delta' && chunk.text === 'hello')).toBe(true)
+    expect(server.requests).toHaveLength(1)
+    const sent = server.requests[0] as { messages: { content: { type: string; text: string }[] }[] }
+    expect(JSON.stringify(sent)).not.toContain('image_url')
+    expect(sent.messages[0]?.content).toEqual([
+      { type: 'text', text: 'look at this' },
+      { type: 'text', text: unsupportedImagePlaceholderText(1, FIRST_REF) },
+    ])
   })
 
   it('streams a mixed text and image request as placeholder text under placeholder mode', async () => {

@@ -78,8 +78,14 @@ export const DEFAULT_REQUEST_IMAGE_MAX_BYTES = 1024 * 1024
  */
 export type UnsupportedImageMode = 'error' | 'placeholder'
 
-/** Default {@link UnsupportedImageMode}: the historical refusing behavior. */
-export const DEFAULT_UNSUPPORTED_IMAGE_MODE: UnsupportedImageMode = 'error'
+/**
+ * Default {@link UnsupportedImageMode}: every text-only route projects image
+ * blocks into `analyze_image` placeholder text instead of refusing them, so
+ * image prompts never wedge or fail a turn regardless of the selected model.
+ * A profile may still opt back into the historical refusing behavior with
+ * `unsupportedImageMode: error`.
+ */
+export const DEFAULT_UNSUPPORTED_IMAGE_MODE: UnsupportedImageMode = 'placeholder'
 
 /** Context capacity assumed for a model neither configuration nor the catalog sizes. */
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000
@@ -219,12 +225,11 @@ export interface PiAiProviderProfile {
   retryPolicy?: RetryPolicyConfig
   /**
    * Behavior when a request carries image content for a model on this route
-   * without image input (default `error`). `error` throws `LlmError`
-   * `UNSUPPORTED_CONTENT`, the historical behavior. `placeholder` replaces
-   * every image occurrence with deterministic text that names the
-   * `analyze_image` auxiliary tool, so a text-only route completes the turn
-   * instead of failing it and the model can still reach the image through the
-   * auxiliary vision channel.
+   * without image input (default `placeholder`): every image occurrence is
+   * replaced with deterministic text that names the `analyze_image` auxiliary
+   * tool, so a text-only route completes the turn and the model can still
+   * reach the image through the auxiliary vision channel. `error` restores
+   * the historical behavior of throwing `LlmError` `UNSUPPORTED_CONTENT`.
    */
   unsupportedImageMode?: UnsupportedImageMode
 }

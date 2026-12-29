@@ -1342,8 +1342,11 @@ describe('provider profile lifecycle', () => {
     expect(LlmError.fromFailure({ message: 'x', code: 'X' })).toBeInstanceOf(Error)
   })
 
-  it('rejects unsupported or unresolved image input before provider I/O', async () => {
-    const adapter = adapterOf({ openai: {}, deepseek: {} })
+  it('rejects unsupported or unresolved image input before provider I/O under an explicit error mode', async () => {
+    const adapter = adapterOf({
+      openai: { unsupportedImageMode: 'error' },
+      deepseek: { unsupportedImageMode: 'error' },
+    })
     const drain = async (options: Parameters<PiAiAdapter['stream']>[0]): Promise<void> => {
       for await (const _chunk of adapter.stream(options)) { /* drain */ }
     }
