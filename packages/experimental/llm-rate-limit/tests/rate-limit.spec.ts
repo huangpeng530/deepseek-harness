@@ -81,9 +81,10 @@ function liveConfig(values: {
 async function harness(config: rateLimit.Config): Promise<{ ctx: Context; pluginFiber: Fiber }> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
-  const pluginFiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+  const pluginFiber = ctx.plugin(Object.assign(async (inner: Context) => {
     await rateLimit.apply(inner, config)
   }, { inject: [...rateLimit.inject] }))
+  await pluginFiber
   return { ctx, pluginFiber }
 }
 

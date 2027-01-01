@@ -1,7 +1,6 @@
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import type { Fiber } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, ResolvedRetryPolicy, StreamChunk, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -78,7 +77,7 @@ interface HarnessOptions {
 async function harness(
   adapter: ScriptedAdapter,
   { config = {}, internals = {} }: HarnessOptions = {},
-): Promise<{ ctx: Context; pluginFiber: Fiber }> {
+): Promise<{ ctx: Context }> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
@@ -88,12 +87,12 @@ async function harness(
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  const pluginFiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+  await ctx.plugin(Object.assign(async (inner: Context) => {
     await autoContinue.apply(inner, config, internals)
   }, { inject: autoContinue.inject }))
   await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
-  return { ctx, pluginFiber }
+  return { ctx }
 }
 
 function waitForIdle(_ctx: Context, agent: Agent): Promise<void> {
@@ -139,9 +138,10 @@ describe('transient retry budget', () => {
       textResponse('recovered after reset'),
     ])
     ;({ ctx: context } = await harness(adapter, { config: { maxResumes: 0 }, internals: { retryDelayMs: 100 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('budget-breaker'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('budget-breaker'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
 
     let end = waitForTurnEnd(context, agent)
     followup(agent, 'go')
@@ -176,9 +176,10 @@ describe('transient retry budget', () => {
   it('delegates non-transient failures without spending the budget', async () => {
     const adapter = new ScriptedAdapter([new LlmError('bad key', 'AUTH')])
     ;({ ctx: context } = await harness(adapter, { internals: { retryDelayMs: 100 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('auth-delegates'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('auth-delegates'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
     const idle = waitForIdle(context, agent)
     followup(agent, 'go')
     await idle
@@ -193,9 +194,10 @@ describe('transient retry budget', () => {
     vi.useFakeTimers()
     const adapter = new ScriptedAdapter([new LlmError('provider unavailable', 'SERVER')])
     ;({ ctx: context } = await harness(adapter, { config: { enabled: false }, internals: { retryDelayMs: 100 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('disabled'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('disabled'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
     const idle = waitForIdle(context, agent)
     followup(agent, 'go')
     await idle
@@ -243,9 +245,10 @@ describe('continuation after a non-user interruption', () => {
       toolCallResponse('stop_turn'),
     ])
     ;({ ctx: context } = await harness(adapter, { internals: { resumeInitialDelayMs: 1_000, resumeMaxDelayMs: 4_000 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('resume-budget'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('resume-budget'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
     stopTurnTool(agent)
 
     let end = waitForTurnEnd(context, agent)
@@ -281,9 +284,10 @@ describe('continuation after a non-user interruption', () => {
       textResponse('never reached'),
     ])
     ;({ ctx: context } = await harness(adapter, { internals: { resumeInitialDelayMs: 1_000, resumeMaxDelayMs: 4_000 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('human-present'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('human-present'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
     stopTurnTool(agent)
 
     const end = waitForTurnEnd(context, agent)
@@ -305,9 +309,10 @@ describe('continuation after a non-user interruption', () => {
     vi.useFakeTimers()
     const adapter = new ScriptedAdapter([toolCallResponse('cancel_user'), textResponse('never reached')])
     ;({ ctx: context } = await harness(adapter, { internals: { resumeInitialDelayMs: 1_000, resumeMaxDelayMs: 4_000 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('user-cancel'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('user-cancel'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
     context.tools.register(defineContentToolFixture({
       name: 'cancel_user',
       description: 'cancels the turn on behalf of the user',
@@ -339,9 +344,10 @@ describe('continuation after an output-token truncation', () => {
       textResponse('part four'),
     ])
     ;({ ctx: context } = await harness(adapter, { internals: { resumeInitialDelayMs: 1_000, resumeMaxDelayMs: 4_000 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('token-truncated'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('token-truncated'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
 
     let end = waitForTurnEnd(context, agent)
     followup(agent, 'go')
@@ -388,9 +394,10 @@ describe('continuation after an output-token truncation', () => {
       maxTokensResponse('four'),
     ])
     ;({ ctx: context } = await harness(adapter, { internals: { resumeInitialDelayMs: 1_000, resumeMaxDelayMs: 4_000 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('token-breaker'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('token-breaker'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
     const debug = vi.spyOn(context.logger, 'debug')
 
     let end = waitForTurnEnd(context, agent)
@@ -422,9 +429,10 @@ describe('continuation after an output-token truncation', () => {
     vi.useFakeTimers()
     const adapter = new ScriptedAdapter([maxTokensResponse('cut off'), textResponse('never reached')])
     ;({ ctx: context } = await harness(adapter, { internals: { resumeInitialDelayMs: 1_000, resumeMaxDelayMs: 4_000 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('token-human-present'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('token-human-present'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
 
     const end = waitForTurnEnd(context, agent)
     followup(agent, 'go')
@@ -446,9 +454,10 @@ describe('continuation after an output-token truncation', () => {
     vi.useFakeTimers()
     const adapter = new ScriptedAdapter([textResponse('all of it fit')])
     ;({ ctx: context } = await harness(adapter, { internals: { resumeInitialDelayMs: 1_000, resumeMaxDelayMs: 4_000 } }))
-    const agent = await context.agentLoop.create(brandString<SessionId>('token-normal'), {
-      provider: 'mock', model: 'mock',
-    })
+    const agent = (await context.agents.create({
+      sessionId: brandString<SessionId>('token-normal'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
 
     const end = waitForTurnEnd(context, agent)
     followup(agent, 'go')
