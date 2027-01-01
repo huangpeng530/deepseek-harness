@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-image-auxiliary",
   "description": "Auxiliary single-image vision calls for model routes that cannot accept image input",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
