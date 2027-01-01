@@ -183,11 +183,11 @@ async function main(): Promise<void> {
   control.quitInspection = installDesktopQuitInspection(ctx)
   control.trayTasks = installDesktopTrayTasks(ctx)
   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
-  await ctx.plugin(sharedTexture)
+  await ctx.use(sharedTexture)
   installPlatformSessionPublisher(ctx, (session) => {
     if (process.connected) process.send?.({ type: 'platform-session', session })
   })
-  await ctx.plugin(DesktopAuthentication, { readSecret: () => secret }).await()
+  await ctx.use(DesktopAuthentication, { readSecret: () => secret })
   if (!canPublish()) return
   const admission = ctx.connection.authentication.authenticate({
     headers: { cookie: `dsh-desktop-session=${secret}` },
